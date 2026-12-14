@@ -346,6 +346,49 @@ export default function Index() {
     });
   }, [settings.scales, setPracticeState]);
 
+  // Repair invalid or empty practiceOrder / currentScaleIndex when scales exist
+  useEffect(() => {
+    const scaleCount = practiceState.scaleProgress.length;
+    if (scaleCount === 0) return;
+
+    const order = practiceState.practiceOrder;
+    const hasInvalidOrder =
+      !Array.isArray(order) ||
+      order.length === 0 ||
+      order.some((idx) => !Number.isInteger(idx) || idx < 0 || idx >= scaleCount);
+
+    const hasInvalidIndex =
+      !Number.isInteger(practiceState.currentScaleIndex) ||
+      practiceState.currentScaleIndex < 0 ||
+      (!hasInvalidOrder && practiceState.currentScaleIndex >= order.length);
+
+    if (!hasInvalidOrder && !hasInvalidIndex) return;
+
+    setPracticeState((prev) => {
+      const count = prev.scaleProgress.length;
+      if (count === 0) return prev;
+
+      const prevOrder = prev.practiceOrder;
+      const orderInvalid =
+        !Array.isArray(prevOrder) ||
+        prevOrder.length === 0 ||
+        prevOrder.some((idx) => !Number.isInteger(idx) || idx < 0 || idx >= count);
+
+      return {
+        ...prev,
+        practiceOrder: orderInvalid
+          ? shuffleArray(Array.from({ length: count }, (_, i) => i))
+          : prevOrder,
+        currentScaleIndex: 0,
+      };
+    });
+  }, [
+    practiceState.scaleProgress.length,
+    practiceState.practiceOrder,
+    practiceState.currentScaleIndex,
+    setPracticeState,
+  ]);
+
   const today = useMemo(() => new Date(), []);
   const todayDayKey = useMemo(() => getDayKey(today), [today]);
   const todayCompleted = dailyRepetitions[todayDayKey] || 0;
@@ -361,7 +404,15 @@ export default function Index() {
   const reviewPool = practiceState.reviewPool || [];
   const isReviewMode = isBufferDay && reviewPool.length > 0 && !practiceState.bonusRound;
 
-  const currentOrderIndex = practiceState.practiceOrder[practiceState.currentScaleIndex] ?? practiceState.practiceOrder[0];
+  const rawOrderIndex =
+    practiceState.practiceOrder[practiceState.currentScaleIndex] ??
+    practiceState.practiceOrder[0];
+  const currentOrderIndex =
+    Number.isInteger(rawOrderIndex) &&
+    rawOrderIndex >= 0 &&
+    rawOrderIndex < practiceState.scaleProgress.length
+      ? rawOrderIndex
+      : 0;
   const currentReviewIndex = Math.min(practiceState.currentReviewIndex || 0, Math.max(0, reviewPool.length - 1));
   const activeReviewScaleName = isReviewMode ? reviewPool[currentReviewIndex] : null;
 
@@ -565,7 +616,10 @@ export default function Index() {
         return { ...prev, currentScaleIndex: nextPos };
       }
 
-      const newPracticeOrder = generateNextRoundOrder(total, prev.practiceOrder);
+      const newPracticeOrder = generateNextRoundOrder(
+        prev.scaleProgress.length,
+        prev.practiceOrder
+      );
       const nextRound = (prev.round || 1) + 1;
       toast({
         title: "Round Completed",
